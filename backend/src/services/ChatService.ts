@@ -1,11 +1,8 @@
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { createZGComputeNetworkBroker } from "@0glabs/0g-serving-broker";
+import { ethers } from "ethers";
 import dotenv from "dotenv";
 
 dotenv.config();
-
-const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || "");
-// Using gemini-flash-latest as confirmed by list-models.ts
-const model = genAI.getGenerativeModel({ model: "gemini-flash-latest" });
 
 export interface ChatMessage {
   role: "user" | "model";
@@ -59,37 +56,88 @@ Required JSON structure:
 }
 `;
 
-  async chat(history: ChatMessage[], message: string, retryCount = 0): Promise<string> {
+  private broker: any = null;
+  private providerAddress = process.env.PROVIDER_ADDRESS || "";
+  private endpoint = process.env.PROVIDER_ENDPOINT || "";
+  private modelName = process.env.ZG_MODEL || "";
+
+  private async ensureInitialized() {
+    if (this.broker) return;
+
+    const providerUrl = process.env.ZG_RPC_URL || "https://rpc-testnet.0g.ai";
+    const privateKey = process.env.AGENT_PRIVATE_KEY;
+
+    if (!privateKey) {
+      throw new Error("AGENT_PRIVATE_KEY is missing in .env");
+    }
+
+    const provider = new ethers.JsonRpcProvider(providerUrl);
+    const wallet = new ethers.Wallet(privateKey, provider);
+
+    console.log("Initializing 0G Broker...");
+    this.broker = await createZGComputeNetworkBroker(wallet);
+
+    // Initial check/funding for the provider
     try {
-      const chat = model.startChat({
-        history: [
-          { role: "user", parts: [{ text: ChatService.systemPrompt }] },
-          { role: "model", parts: [{ text: "Hello! I am your DeFi Swap Assistant. Would you like to perform a token swap today?" }] },
-          ...history
-        ],
+        const account = await this.broker.inference.getAccount(this.providerAddress);
+        const balance = BigInt(account?.balance || 0);
+        
+        if (balance < BigInt(0.1 * 10**18)) {
+            console.log(`Provider balance low (${balance}). Funding 1 0G...`);
+            await this.broker.ledger.transferFund(this.providerAddress, 'inference', BigInt(1 * 10**18));
+        }
+    } catch (e) {
+        console.log("First time funding provider...");
+        await this.broker.ledger.transferFund(this.providerAddress, 'inference', BigInt(1 * 10**18));
+    }
+  }
+
+  async chat(history: ChatMessage[], message: string): Promise<string> {
+    try {
+      // Use the stored token from .env if available, otherwise get headers from broker
+      let authHeaders: Record<string, string> = {};
+      
+      if (process.env.ZG_INFERENCE_TOKEN) {
+        authHeaders = { "Authorization": `Bearer ${process.env.ZG_INFERENCE_TOKEN}` };
+      } else {
+        await this.ensureInitialized();
+        authHeaders = await this.broker.inference.getRequestHeaders(this.providerAddress);
+      }
+
+      const messages = [
+        { role: "system", content: ChatService.systemPrompt },
+        { role: "assistant", content: "Hello! I am your DeFi Swap Assistant. Would you like to perform a token swap today?" },
+        ...history.map(h => ({
+          role: h.role === "model" ? "assistant" : "user",
+          content: h.parts[0]!.text
+        })),
+        { role: "user", content: message }
+      ];
+
+      console.log(`Sending inference request to 0G Provider: ${this.providerAddress}`);
+      const response = await fetch(`${this.endpoint}/v1/proxy/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...authHeaders
+        },
+        body: JSON.stringify({
+          model: this.modelName,
+          messages
+        })
       });
 
-      const result = await chat.sendMessage(message);
-      const response = await result.response;
-      return response.text();
-    } catch (error: any) {
-      // 429 is "Too Many Requests" (Quota exceeded)
-      if (error?.status === 429) {
-        if (retryCount < 1) {
-            console.warn(`Rate limit hit (429). Staying active and retrying in 50 seconds per user requirement...`);
-            await new Promise(resolve => setTimeout(resolve, 50000));
-            return this.chat(history, message, retryCount + 1);
-        } else if (retryCount < 2) {
-             console.warn(`Rate limit hit again (429). Final retry attempt in 10 seconds...`);
-             await new Promise(resolve => setTimeout(resolve, 10000));
-             return this.chat(history, message, retryCount + 1);
-        } else {
-            return "I apologize, but my message quota is still active. Please give me a minute to refresh and then try sending your message again!";
-        }
+      if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(`0G Inference Error: ${response.status} - ${errorText}`);
       }
-      
-      console.error("Gemini API Error:", error.message);
-      return "I'm having a bit of trouble connecting to my brain right now. Please try again in a moment!";
+
+      const data: any = await response.json();
+      return data.choices[0].message.content;
+
+    } catch (error: any) {
+      console.error("0G Chat Error:", error.message);
+      return "I'm having a bit of trouble connecting to my decentralized brain right now. Please try again in a moment!";
     }
   }
 }

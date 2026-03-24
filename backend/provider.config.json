@@ -1,0 +1,13 @@
+[
+  "0xa48f01287233509FD694a22Bf840225062E67836",
+  "chatbot",
+  "https://compute-network-6.integratenetwork.work",
+  "50000000000",
+  "100000000000",
+  "1773836601",
+  "qwen/qwen-2.5-7b-instruct",
+  "TeeML",
+  "{\"ImageDigest\":\"sha256:d3ad425c71bdd6dd29970f2abfc79b1731e6f26f0d9c6de3135e63a9b6b7d4b8\",\"ImageName\":\"ghcr.io/0gfoundation/0g-serving-broker:latest\",\"TEEVerifier\":\"dstack\",\"TargetSeparated\":true,\"TargetTeeAddress\":\"0x3573D4c8b9C3ce0360594095AF0C0629de45C02A\",\"VerifierURL\":\"https://github.com/Dstack-TEE/dstack/releases/tag/verifier-v0.5.4\"}",
+  "0x83df4B8EbA7c0B3B740019b8c9a77ffF77D508cF",
+  true
+]
