@@ -1,13 +1,14 @@
-import { createWalletClient, http, type Address } from "viem";
+import { createWalletClient, http, type Address, createPublicClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { base, celo, baseSepolia, celoSepolia } from "viem/chains";
 import { DelegationManager } from "@metamask/smart-accounts-kit/contracts";
 
-export const DELEGATION_MANAGER_ADDRESS = "0xdb9B1e94B5b69Df7e401DDbedE43491141047dB3" as Address;
+export const DELEGATION_MANAGER_ADDRESS = "0x000000000022D473030F116dDEE9F6B43aC78BA3" as Address;
 
 export class AgentService {
   private agentAccount: any;
   private clients: Record<string, any>;
+  private publicClients: Record<string, any>;
 
   constructor() {
     const privateKey = process.env.AGENT_PRIVATE_KEY as `0x${string}`;
@@ -16,6 +17,13 @@ export class AgentService {
     }
 
     this.agentAccount = privateKeyToAccount(privateKey);
+
+    this.publicClients = {
+      base: createPublicClient({ chain: base, transport: http() }),
+      celo: createPublicClient({ chain: celo, transport: http() }),
+      baseSepolia: createPublicClient({ chain: baseSepolia, transport: http() }),
+      celoSepolia: createPublicClient({ chain: celoSepolia, transport: http() }),
+    };
 
     this.clients = {
       base: createWalletClient({
@@ -28,7 +36,6 @@ export class AgentService {
         chain: celo,
         transport: http(),
       }),
-      // Adding testnets for development
       baseSepolia: createWalletClient({
         account: this.agentAccount,
         chain: baseSepolia,
@@ -50,15 +57,17 @@ export class AgentService {
     chain: "base" | "celo" | "baseSepolia" | "celoSepolia";
     delegations: any[];
     executions: any[];
+    userEOA?: Address; 
   }) {
-    const { chain, delegations, executions } = params;
+    const { chain, delegations, executions, userEOA } = params;
     const walletClient = this.clients[chain];
+    const publicClient = this.publicClients[chain];
 
-    // 2. Specify the standard ERC-7579 execution mode (0x01... = Batch Mode)
     const mode = "0x0100000000000000000000000000000000000000000000000000000000000000" as any;
 
     try {
       console.log("Simulating redeem transaction...");
+      
       await DelegationManager.simulate.redeemDelegations({
         client: walletClient as any,
         delegationManagerAddress: DELEGATION_MANAGER_ADDRESS,
@@ -81,7 +90,6 @@ export class AgentService {
         transactionHash: hash,
       };
     } catch (error: any) {
-      // Extract precise revert reason from viem's deep simulation trace
       let revertReason = error.shortMessage || error.message;
       if (typeof error.walk === "function") {
         const revertError = error.walk((e: any) => e.name === "ContractFunctionRevertedError");
@@ -90,7 +98,6 @@ export class AgentService {
         }
       }
 
-      // Decode the raw ERC-7579 ExecutionFailed hash natively
       if (revertReason.includes("0x155ff427")) {
         revertReason = "ExecutionFailed() - A contract call inside your execution batch reverted on-chain.";
       }

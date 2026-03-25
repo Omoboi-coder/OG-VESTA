@@ -2,15 +2,23 @@ import { type Request, type Response } from "express";
 import { UniswapService } from "../services/UniswapService";
 import { SwapService, UNIVERSAL_ROUTER_ADDRESSES } from "../services/SwapService";
 import { AgentService } from "../services/AgentService";
-import { type Address, parseUnits, encodeFunctionData, parseAbi } from "viem";
+import { type Address, parseUnits, encodeFunctionData, parseAbi, createPublicClient, http } from "viem";
+import { baseSepolia, celoSepolia } from "viem/chains";
 
 const uniswapService = new UniswapService();
 const swapService = new SwapService();
 const agentService = new AgentService();
 
+// Create a public client for decimal lookups
+const publicClients = {
+  baseSepolia: createPublicClient({ chain: baseSepolia, transport: http() }),
+  celoSepolia: createPublicClient({ chain: celoSepolia, transport: http() }),
+};
+
 const ERC20_ABI = parseAbi([
   "function deposit() payable",
-  "function approve(address spender, uint256 amount) returns (bool)"
+  "function approve(address spender, uint256 amount) returns (bool)",
+  "function decimals() view returns (uint8)"
 ]);
 
 const PERMIT2_ABI = parseAbi([
@@ -24,6 +32,7 @@ const TOKEN_MAPPING: Record<string, Record<string, Address>> = {
     WETH: "0x4200000000000000000000000000000000000006",
     ETH: "0x4200000000000000000000000000000000000006",
     USDC: "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+    USDT: "0x5608759080A18228C6767512b4b455648879B51E", // Mock USDT on Base Sepolia
   },
   base: {
     WETH: "0x4200000000000000000000000000000000000006",
@@ -43,7 +52,7 @@ const TOKEN_MAPPING: Record<string, Record<string, Address>> = {
 };
 
 function resolveTokenAddress(chain: string, token: string): Address {
-  if (token.startsWith("0x") && token.length === 42) {
+  if (token.startsWith("0x")) {
     return token as Address;
   }
   
@@ -66,37 +75,44 @@ export const redeemSwap = async (req: Request, res: Response) => {
     tokenIn: rawTokenIn, 
     tokenOut: rawTokenOut, 
     amountIn, 
-    decimalsIn, 
     fee, 
-    delegation, // The signed delegation object from the frontend
-    delegator // The user's address
+    delegation, 
+    delegator,
+    userEOA
   } = req.body;
 
-  if (!chain || !rawTokenIn || !rawTokenOut || !amountIn || !decimalsIn || !delegation || !delegator) {
+  if (!chain || !rawTokenIn || !rawTokenOut || !amountIn || !delegation || !delegator) {
     return res.status(400).json({ error: "Missing required body parameters" });
   }
 
-  // STRICT TESTNET ONLY CHECK
   const allowedTestnets = ["baseSepolia", "celoSepolia"];
   if (!allowedTestnets.includes(chain as string)) {
     return res.status(403).json({ 
         success: false, 
-        error: `Action Forbidden: The current environment is locked to TESTNETS ONLY (Base Sepolia, Celo Sepolia). Chain '${chain}' is not allowed.` 
+        error: `Action Forbidden: Environment locked to TESTNETS ONLY.` 
     });
   }
 
   try {
     console.log(`\n📥 [RedeemController] New swap request received for ${chain}`);
-    console.log(`👉 Delegator: ${delegator}`);
     
     const tokenIn = resolveTokenAddress(chain, rawTokenIn);
     const tokenOut = resolveTokenAddress(chain, rawTokenOut);
     
-    console.log(`🔍 Resolved tokens: ${rawTokenIn} -> ${tokenIn}, ${rawTokenOut} -> ${tokenOut}`);
+    // Auto-detect decimals from the contract
+    const publicClient = publicClients[chain as keyof typeof publicClients];
+    console.log(`🔍 Fetching decimals for ${rawTokenIn}...`);
+    const decimalsIn = await publicClient.readContract({
+      address: tokenIn,
+      abi: ERC20_ABI,
+      functionName: "decimals"
+    });
+
+    console.log(`✅ Decimals for ${rawTokenIn}: ${decimalsIn}`);
 
     const amountInBigInt = parseUnits(amountIn as string, Number(decimalsIn));
     
-    // 1. Get the current quote to determine amountOutMinimum (e.g., 0.5% slippage)
+    // 1. Get quote
     console.log("📈 Fetching Uniswap quote...");
     const quote = await uniswapService.getQuote({
       chain: (chain as "base" | "celo" | "baseSepolia" | "celoSepolia"),
@@ -108,33 +124,31 @@ export const redeemSwap = async (req: Request, res: Response) => {
 
     console.log(`✅ Quote received: Expected ${quote.amountOut} output tokens`);
 
-    const amountOutMinimum = 0n; // 100% slippage tolerance to guarantee testnet swap success
+    const amountOutMinimum = 0n; 
 
-    // 2. Generate the Uniswap execution calldata
+    // 2. Generate calldata
     const executionCallData = await swapService.getSwapCallData({
       tokenIn: tokenIn as Address,
       tokenOut: tokenOut as Address,
       fee: fee ? Number(fee) : 3000,
-      recipient: delegator as Address, // Swap back to the user's address
+      recipient: delegator as Address,
       amountIn: amountInBigInt,
       amountOutMinimum,
     });
 
-    // 3. Prepare the atomic execution sequence for the DelegationManager
-    console.log("🛠 Preparing execution batch (Wrap -> Approve -> Swap)...");
+    // 3. Prepare execution batch
     const routerAddress = UNIVERSAL_ROUTER_ADDRESSES[chain as "base" | "celo" | "baseSepolia" | "celoSepolia"];
     const executions: any[] = [];
 
-    // Check if the token is WETH to automatically wrap native ETH
-    const wethAddresses = [
-      "0x4200000000000000000000000000000000000006", // Base / Base Sepolia WETH
-    ];
-    const isWeth = wethAddresses.includes((tokenIn as string).toLowerCase());
+    // ONLY wrap if the user specifically provided "ETH" as the input token symbol.
+    const isNativeEthSwap = rawTokenIn.toUpperCase() === "ETH";
+    const wethAddress = "0x4200000000000000000000000000000000000006" as Address;
 
-    if (isWeth) {
+    if (isNativeEthSwap) {
+      console.log("📦 Detected Native ETH swap. Adding Wrap (Deposit) step...");
       executions.push({
-        target: tokenIn as Address,
-        value: amountInBigInt, // Send native ETH from the userSA to wrap it
+        target: wethAddress,
+        value: amountInBigInt,
         callData: encodeFunctionData({
           abi: ERC20_ABI,
           functionName: "deposit"
@@ -142,41 +156,59 @@ export const redeemSwap = async (req: Request, res: Response) => {
       });
     }
 
-    // Approve Permit2 to spend the ERC20 token
-    executions.push({
-      target: tokenIn as Address,
-      value: 0n,
-      callData: encodeFunctionData({
-        abi: ERC20_ABI,
-        functionName: "approve",
-        args: [PERMIT2_ADDRESS, (2n ** 256n) - 1n] // Safely max out allowance to Permit2
-      })
+    // Check Permit2 allowance for the token
+    const permit2Allowance = await publicClient.readContract({
+      address: tokenIn,
+      abi: parseAbi(["function allowance(address,address) view returns (uint256)"]),
+      functionName: "allowance",
+      args: [delegator as Address, PERMIT2_ADDRESS]
     });
 
-    // Approve the Universal Router within Permit2
-    executions.push({
-      target: PERMIT2_ADDRESS,
-      value: 0n,
-      callData: encodeFunctionData({
-        abi: PERMIT2_ABI,
-        functionName: "approve",
-        args: [
-          tokenIn as Address,
-          routerAddress,
-          (2n ** 160n) - 1n, // Max uint160 allowance for guaranteed routing
-          281474976710655    // Max uint48 expiration (prevents testnet node drift reverts)
-        ]
-      })
+    if (permit2Allowance < amountInBigInt) {
+        console.log("🔓 Adding Permit2 approval step...");
+        executions.push({
+            target: tokenIn as Address,
+            value: 0n,
+            callData: encodeFunctionData({
+                abi: ERC20_ABI,
+                functionName: "approve",
+                args: [PERMIT2_ADDRESS, (2n ** 256n) - 1n]
+            })
+        });
+    }
+
+    // Check Universal Router allowance in Permit2
+    const routerAllowance = await publicClient.readContract({
+        address: PERMIT2_ADDRESS,
+        abi: parseAbi(["function allowance(address,address,address) view returns (uint160,uint48,uint48)"]),
+        functionName: "allowance",
+        args: [delegator as Address, tokenIn as Address, routerAddress]
     });
 
-    // Execute the Swap on the Universal Router
+    if (routerAllowance[0] < amountInBigInt) {
+        console.log("🔓 Adding Universal Router Permit2 approval step...");
+        executions.push({
+            target: PERMIT2_ADDRESS,
+            value: 0n,
+            callData: encodeFunctionData({
+                abi: PERMIT2_ABI,
+                functionName: "approve",
+                args: [
+                    tokenIn as Address,
+                    routerAddress,
+                    (2n ** 160n) - 1n,
+                    281474976710655
+                ]
+            })
+        });
+    }
+
     executions.push({
       target: routerAddress,
       value: 0n,
       callData: executionCallData,
     });
 
-    // 4. Properly format the delegation (convert string salt back to BigInt)
     const formattedDelegation = {
       ...delegation,
       salt: BigInt(delegation.salt),
@@ -187,17 +219,11 @@ export const redeemSwap = async (req: Request, res: Response) => {
       })),
     };
 
-    // --- ISOLATION DEBUGGING ---
-    // Change to executions.slice(0, 1) to test ONLY WETH Wrap
-    // Change to executions.slice(0, 3) to test Wrap + Approvals
-    const debugExecutions = executions; // Restore full test run!
-
-    // 5. Redeem the delegation and broadcast the transaction
-    console.log("🚀 Requesting Agent to redeem delegation and broadcast...");
     const result = await agentService.redeemDelegation({
       chain: (chain as "base" | "celo" | "baseSepolia" | "celoSepolia"),
       delegations: [formattedDelegation],
-      executions: debugExecutions,
+      executions,
+      userEOA,
     });
 
     console.log(`✅ [RedeemController] Swap execution successful: ${result.transactionHash}`);
