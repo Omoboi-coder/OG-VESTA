@@ -1,29 +1,44 @@
-import { GoogleGenerativeAI } from "@google/generative-ai";
-import dotenv from "dotenv";
+import OpenAI from "openai";
 
-dotenv.config();
+const openai = new OpenAI({
+  apiKey: process.env.ZEROG_API_KEY || "", 
+  baseURL: process.env.ZEROG_INFERENCE_ENDPOINT || "https://inference.0g.ai", 
+});
 
 async function listModels() {
-  const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || "");
+  console.log("🚀 Listing models on 0G Network...");
+  console.log(`Endpoint: ${process.env.ZEROG_INFERENCE_ENDPOINT || "https://inference.0g.ai"}`);
+
+  if (!process.env.ZEROG_API_KEY) {
+    console.error("❌ ERROR: ZEROG_API_KEY is not defined in your environment.");
+    return;
+  }
+
   try {
-    console.log("Listing available models...");
-    // Direct listModels endpoint is not available in the simple SDK directly like this,
-    // but we can try to find what works.
+    const list = await openai.models.list();
     
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${process.env.GEMINI_API_KEY}`);
-    const data = await response.json();
+    console.log("\n✅ Available Models:");
+    console.log("-----------------------------------------");
+    list.data.forEach((model) => {
+      console.log(`- ${model.id}`);
+    });
+    console.log("-----------------------------------------");
     
-    if (data.models) {
-        console.log("Available models:");
-        data.models.forEach((m: any) => {
-            console.log(`- ${m.name} (supports: ${m.supportedGenerationMethods.join(", ")})`);
-        });
+    const targetModel = process.env.ZEROG_MODEL || "qwen-2.5-7b-instruct";
+    const found = list.data.some(m => m.id === targetModel);
+    
+    if (found) {
+      console.log(`\n✨ SUCCESS: Your target model '${targetModel}' is available!`);
     } else {
-        console.log("No models found in response:", JSON.stringify(data, null, 2));
+      console.log(`\n⚠️  WARNING: Your target model '${targetModel}' was not found in the list.`);
     }
 
   } catch (error: any) {
-    console.error("Error listing models:", error.message);
+    console.error("\n❌ Error connecting to 0G Network:");
+    console.error(error.message);
+    if (error.status === 401) {
+      console.log("\n💡 Hint: Your ZEROG_API_KEY is invalid or has expired.");
+    }
   }
 }
 

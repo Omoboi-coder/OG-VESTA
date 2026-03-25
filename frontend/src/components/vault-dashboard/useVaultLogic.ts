@@ -3,6 +3,7 @@ import { useDelegation } from '../../context/DelegationContext';
 import { API_BASE_URL } from '../../config';
 import { createPublicClient, http } from 'viem';
 import { baseSepolia } from 'viem/chains';
+import { useAccount } from 'wagmi';
 
 export type Address = `0x${string}`;
 
@@ -34,6 +35,8 @@ const publicClient = createPublicClient({
 
 export const useVaultLogic = () => {
   const { smartAccountAddress, delegationPayload } = useDelegation();
+  const { address: eoaAddress } = useAccount();
+
   // --- Portfolio State ---
   const [portfolioValue, setPortfolioValue] = useState(0);
   const [dailyChange] = useState(4.2);
@@ -226,7 +229,8 @@ Available Assets: ${assets.map(a => `${a.balance} (${a.symbol})`).join(', ')}.`;
       const requestBody = {
         ...pendingSwap,
         delegation: delegationPayload,
-        delegator: delegationPayload.delegator 
+        delegator: delegationPayload.delegator,
+        userEOA: eoaAddress
       } as Record<string, any>;
 
       console.log("🚀 [useVaultLogic] Dispatching swap request to backend...");

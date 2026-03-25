@@ -13,7 +13,7 @@ This directory contains collaboration logs. Each log documents the brainstorms, 
 *   **Dev Branch Setup:** Switched to `Dev` branch and established this integrated logging approach.
 *   **Initial Commit on Dev:** Staged and committed the updated logging protocol and branch configuration.
 *   **0G Network Inference Pivot:** Decided to replace Gemini API with 0G Network's decentralized inference for the Chat AI. Implemented the OpenAI-compatible flow using the `qwen-2.5-7b-instruct` model on the 0G Compute Network.
+*   **Test Script Created:** Added `backend/src/scripts/test-0g-inference.ts` to verify the 0G Network connectivity and model response.
 
 ---
 *Last updated: March 24, 2026*
-https://docs.0g.ai/developer-hub/building-on-0g/compute-network/inference
