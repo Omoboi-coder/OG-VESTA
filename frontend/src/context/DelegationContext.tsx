@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useEffect, type ReactNode }
 import { useAccount, useWalletClient } from 'wagmi'
 import { Implementation, toMetaMaskSmartAccount } from '@metamask/delegation-toolkit'
 import { createPublicClient, http } from 'viem'
-import { baseSepolia } from 'viem/chains'
+import { monadTestnet } from '../chains/monad'
 import { type SignedDelegationPayload } from '../components/delegate/types'
 
 interface DelegationContextType {
@@ -29,14 +29,13 @@ export const DelegationProvider: React.FC<{ children: ReactNode }> = ({ children
       if (isConnected && eoaAddress && walletClient) {
         setIsCalculatingSA(true)
         try {
-          // Use public client for Base Sepolia as SA kit requires it
-          const bSepoliaPublicClient = createPublicClient({
-            chain: baseSepolia,
+          const monadPublicClient = createPublicClient({
+            chain: monadTestnet,
             transport: http(),
           })
 
           const userSmartAccount = await toMetaMaskSmartAccount({
-            client: bSepoliaPublicClient as any,
+            client: monadPublicClient as any,
             implementation: Implementation.Hybrid,
             signer: { walletClient: walletClient as any },
             deployParams: [eoaAddress as `0x${string}`, [], [], []],

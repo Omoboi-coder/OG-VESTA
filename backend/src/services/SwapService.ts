@@ -24,6 +24,9 @@ export const UNIVERSAL_ROUTER_ADDRESSES = {
   celo: "0x643770E279d5D0733F21d6DC03A8efbABf3255B4" as Address,
   baseSepolia: "0x492E6456D9528771018DeB9E87ef7750EF184104" as Address,
   celoSepolia: "0x84904B9E85F76a421223565be7b596d7d9A8b8Ce" as Address,
+  // TODO: Update with actual Uniswap Universal Router on Monad
+  monad: "0x0000000000000000000000000000000000000000" as Address,
+  monadTestnet: "0x0000000000000000000000000000000000000000" as Address,
 };
 
 /**

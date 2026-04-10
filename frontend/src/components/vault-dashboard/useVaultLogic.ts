@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useDelegation } from '../../context/DelegationContext';
 import { API_BASE_URL } from '../../config';
 import { createPublicClient, http } from 'viem';
-import { baseSepolia } from 'viem/chains';
+import { monadTestnet } from '../../chains/monad';
 
 export type Address = `0x${string}`;
 
@@ -24,11 +24,13 @@ export interface Asset {
   address?: Address;
 }
 
-const USDC_ADDRESS = "0x036CbD53842c5426634e7929541eC2318f3dCF7e" as Address;
-const WETH_ADDRESS = "0x4200000000000000000000000000000000000006" as Address;
+// TODO: Replace with actual Monad testnet token addresses once deployed
+// These are placeholders — update when DEX tokens are available on Monad testnet
+const USDC_ADDRESS = "0x0000000000000000000000000000000000000000" as Address;
+const WMON_ADDRESS = "0x0000000000000000000000000000000000000000" as Address;
 
 const publicClient = createPublicClient({
-  chain: baseSepolia,
+  chain: monadTestnet,
   transport: http(),
 });
 
@@ -39,8 +41,8 @@ export const useVaultLogic = () => {
   const [dailyChange] = useState(4.2);
   const [assets, setAssets] = useState<Asset[]>([
     { symbol: 'USDC', name: 'USD Coin', balance: '0.00', valueUsd: '0.00', icon: 'monetization_on', color: 'primary', address: USDC_ADDRESS },
-    { symbol: 'WETH', name: 'Wrapped Ether', balance: '0.00', valueUsd: '0.00', icon: 'currency_exchange', color: 'on-surface', address: WETH_ADDRESS },
-    { symbol: 'ETH', name: 'Ethereum', balance: '0.00', valueUsd: '0.00', icon: 'account_balance_wallet', color: 'secondary' },
+    { symbol: 'WMON', name: 'Wrapped MON', balance: '0.00', valueUsd: '0.00', icon: 'currency_exchange', color: 'on-surface', address: WMON_ADDRESS },
+    { symbol: 'MON', name: 'Monad', balance: '0.00', valueUsd: '0.00', icon: 'account_balance_wallet', color: 'secondary' },
   ]);
 
   // --- Identity ---
@@ -54,43 +56,49 @@ export const useVaultLogic = () => {
     try {
       const abi = [{ name: 'balanceOf', type: 'function', inputs: [{ name: 'account', type: 'address' }], outputs: [{ name: 'balance', type: 'uint256' }] }];
 
-      // Fetch ETH Balance
-      const ethBalance = await publicClient.getBalance({ address: smartAccountAddress as Address });
-      const ethFormatted = (Number(ethBalance) / 1e18).toString();
+      // Fetch MON Balance (native token)
+      const monBalance = await publicClient.getBalance({ address: smartAccountAddress as Address });
+      const monFormatted = (Number(monBalance) / 1e18).toString();
       
       // Fetch USDC Balance (6 decimals)
-      const usdcBalance = await publicClient.readContract({
-        address: USDC_ADDRESS,
-        abi,
-        functionName: 'balanceOf',
-        args: [smartAccountAddress as Address],
-      }) as bigint;
-      const usdcFormatted = (Number(usdcBalance) / 1e6).toString();
+      let usdcFormatted = '0';
+      if (USDC_ADDRESS !== '0x0000000000000000000000000000000000000000') {
+        const usdcBalance = await publicClient.readContract({
+          address: USDC_ADDRESS,
+          abi,
+          functionName: 'balanceOf',
+          args: [smartAccountAddress as Address],
+        }) as bigint;
+        usdcFormatted = (Number(usdcBalance) / 1e6).toString();
+      }
 
-      // Fetch WETH Balance (18 decimals)
-      const wethBalance = await publicClient.readContract({
-        address: WETH_ADDRESS,
-        abi,
-        functionName: 'balanceOf',
-        args: [smartAccountAddress as Address],
-      }) as bigint;
-      const wethFormatted = (Number(wethBalance) / 1e18).toString();
+      // Fetch WMON Balance (18 decimals)
+      let wmonFormatted = '0';
+      if (WMON_ADDRESS !== '0x0000000000000000000000000000000000000000') {
+        const wmonBalance = await publicClient.readContract({
+          address: WMON_ADDRESS,
+          abi,
+          functionName: 'balanceOf',
+          args: [smartAccountAddress as Address],
+        }) as bigint;
+        wmonFormatted = (Number(wmonBalance) / 1e18).toString();
+      }
 
-      // Simple mock prices
-      const ethPrice = 3500;
+      // TODO: Fetch real MON price from oracle (Chainlink/Pyth on Monad)
+      const monPrice = 1; // placeholder until oracle integration
       const usdcPrice = 1;
       
-      const ethValueUsd = (parseFloat(ethFormatted) * ethPrice).toFixed(2);
+      const monValueUsd = (parseFloat(monFormatted) * monPrice).toFixed(2);
       const usdcValueUsd = (parseFloat(usdcFormatted) * usdcPrice).toFixed(2);
-      const wethValueUsd = (parseFloat(wethFormatted) * ethPrice).toFixed(2);
+      const wmonValueUsd = (parseFloat(wmonFormatted) * monPrice).toFixed(2);
 
-      const totalValue = parseFloat(ethValueUsd) + parseFloat(usdcValueUsd) + parseFloat(wethValueUsd);
+      const totalValue = parseFloat(monValueUsd) + parseFloat(usdcValueUsd) + parseFloat(wmonValueUsd);
       setPortfolioValue(totalValue);
 
       setAssets([
         { symbol: 'USDC', name: 'USD Coin', balance: `${parseFloat(usdcFormatted).toLocaleString()} USDC`, valueUsd: `$${usdcValueUsd}`, icon: 'monetization_on', color: 'primary', address: USDC_ADDRESS },
-        { symbol: 'WETH', name: 'Wrapped Ether', balance: `${parseFloat(wethFormatted).toFixed(4)} WETH`, valueUsd: `$${wethValueUsd}`, icon: 'currency_exchange', color: 'on-surface', address: WETH_ADDRESS },
-        { symbol: 'ETH', name: 'Ethereum', balance: `${parseFloat(ethFormatted).toFixed(4)} ETH`, valueUsd: `$${ethValueUsd}`, icon: 'account_balance_wallet', color: 'secondary' },
+        { symbol: 'WMON', name: 'Wrapped MON', balance: `${parseFloat(wmonFormatted).toFixed(4)} WMON`, valueUsd: `$${wmonValueUsd}`, icon: 'currency_exchange', color: 'on-surface', address: WMON_ADDRESS },
+        { symbol: 'MON', name: 'Monad', balance: `${parseFloat(monFormatted).toFixed(4)} MON`, valueUsd: `$${monValueUsd}`, icon: 'account_balance_wallet', color: 'secondary' },
       ]);
     } catch (error) {
       console.error("Error fetching balances:", error);
@@ -243,10 +251,7 @@ Available Assets: ${assets.map(a => `${a.balance} (${a.symbol})`).join(', ')}.`;
       if (data.success) {
         console.log("✅ [useVaultLogic] Backend execution successful:", data.transactionHash);
         
-        const explorerBase = requestBody.chain.includes('base') 
-            ? 'https://sepolia.basescan.org/tx/' 
-            : 'https://celoscan.io/tx/';
-        const explorerUrl = `${explorerBase}${data.transactionHash}`;
+        const explorerUrl = `https://testnet.monadvision.com/tx/${data.transactionHash}`;
 
         setMessages(prev => [...prev, { 
           role: 'assistant', 

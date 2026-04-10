@@ -116,7 +116,7 @@ export function SignIn() {
               </span>
             </div>
             <h1 className="font-headline font-black text-2xl tracking-tight text-on-surface">
-              Vault.AI
+              Vesta
             </h1>
           </div>
 

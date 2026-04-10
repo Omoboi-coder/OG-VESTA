@@ -1,6 +1,6 @@
 import { createWalletClient, http, type Address } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { base, celo, baseSepolia, celoSepolia } from "viem/chains";
+import { base, celo, baseSepolia, celoSepolia, monad, monadTestnet } from "viem/chains";
 import { DelegationManager } from "@metamask/smart-accounts-kit/contracts";
 
 export const DELEGATION_MANAGER_ADDRESS = "0xdb9B1e94B5b69Df7e401DDbedE43491141047dB3" as Address;
@@ -39,6 +39,17 @@ export class AgentService {
         chain: celoSepolia,
         transport: http(),
       }),
+      // Monad chains
+      monad: createWalletClient({
+        account: this.agentAccount,
+        chain: monad,
+        transport: http(),
+      }),
+      monadTestnet: createWalletClient({
+        account: this.agentAccount,
+        chain: monadTestnet,
+        transport: http(),
+      }),
     };
   }
 
@@ -47,7 +58,7 @@ export class AgentService {
   }
 
   async redeemDelegation(params: {
-    chain: "base" | "celo" | "baseSepolia" | "celoSepolia";
+    chain: "base" | "celo" | "baseSepolia" | "celoSepolia" | "monad" | "monadTestnet";
     delegations: any[];
     executions: any[];
   }) {

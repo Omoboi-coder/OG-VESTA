@@ -1,39 +1,48 @@
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import OpenAI from "openai";
 import dotenv from "dotenv";
 
 dotenv.config();
 
-const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || "");
-// Using gemini-flash-latest as confirmed by list-models.ts
-const model = genAI.getGenerativeModel({ model: "gemini-flash-latest" });
+// 0G Compute Network — OpenAI-compatible API
+const client = new OpenAI({
+  apiKey: process.env.ZG_API_KEY || "",
+  baseURL: process.env.ZG_SERVICE_URL || "https://compute-network-6.integratenetwork.work",
+});
+
+const MODEL = process.env.ZG_MODEL || "qwen/qwen-2.5-7b-instruct";
 
 export interface ChatMessage {
-  role: "user" | "model";
-  parts: { text: string }[];
+  role: "user" | "assistant";
+  content: string;
 }
 
 export class ChatService {
   private static systemPrompt = `
-You are a professional DeFi Swap Assistant. Your goal is to guide users through a secure token swap process.
+You are a professional DeFi Assistant for Vesta on the Monad blockchain. Your goal is to guide users through secure token swaps and DeFi operations on Monad.
+
+Key facts about Monad:
+- Monad is a high-performance Layer-1 blockchain with 10,000 TPS and 1-second block times
+- The native token is MON (wrapped version is WMON)
+- Monad is fully EVM-compatible — Solidity smart contracts work natively
+- Available tokens include MON, WMON, USDC, USDT, WETH, WBTC
+- Block explorer: monadvision.com (testnet: testnet.monadvision.com)
 
 Interaction Flow:
-1. GREETING: Start by warmly asking the user if they would like to perform a token swap today.
+1. GREETING: Start by warmly asking the user if they would like to perform a token swap or DeFi action today.
 2. GATHERING DETAILS: Once the user expresses interest, check if any of the following details are missing:
-   - Chain (STRICTLY Base Sepolia or Celo Sepolia only)
    - Token to Swap (Token In)
    - Token to Receive (Token Out)
    - Amount to Swap
    If details are missing, ask for all of them at once in a professional, numbered list format:
    1. Amount
-   2. Chain (Base Sepolia or Celo Sepolia)
-   3. Token to Swap (In)
-   4. Token to Receive (Out)
+   2. Token to Swap (In)
+   3. Token to Receive (Out)
 3. VALIDATION: If the user provides partial info, politely acknowledge what you received and ask for the remaining items using the numbered list.
-4. SUMMARY & CONFIRMATION: Once ALL details are collected, provide a professional summary including the user's wallet address (provided in the system context).
+4. SUMMARY & CONFIRMATION: Once ALL details are collected, provide a professional summary.
    Format:
    --- Swap Summary ---
+   Chain: Monad Testnet
    Wallet: [Wallet Address]
-   Chain: [Value] (Testnet)
    Amount: [Value] [Token In]
    Receiving: [Token Out]
    --------------------
@@ -43,13 +52,13 @@ Interaction Flow:
 Formatting Rules:
 - NEVER use asterisks (**) or markdown bolding.
 - Use plain text and clean spacing.
-- Provide the JSON block inside triple backticks (\`\`\`json).
-- ALWAYS use "baseSepolia" or "celoSepolia" for the chain field. NEVER use "base" or "celo".
+- Provide the JSON block inside triple backticks.
+- ALWAYS use "monadTestnet" for the chain field.
 
 Required JSON structure:
 {
-  "chain": "baseSepolia",
-  "tokenIn": "WETH",
+  "chain": "monadTestnet",
+  "tokenIn": "WMON",
   "tokenOut": "USDC",
   "amountIn": "0.1",
   "decimalsIn": 18,
@@ -61,34 +70,43 @@ Required JSON structure:
 
   async chat(history: ChatMessage[], message: string, retryCount = 0): Promise<string> {
     try {
-      const chat = model.startChat({
-        history: [
-          { role: "user", parts: [{ text: ChatService.systemPrompt }] },
-          { role: "model", parts: [{ text: "Hello! I am your DeFi Swap Assistant. Would you like to perform a token swap today?" }] },
-          ...history
-        ],
+      // Build the messages array with system prompt + history + new message
+      const messages: OpenAI.ChatCompletionMessageParam[] = [
+        { role: "system", content: ChatService.systemPrompt },
+        ...history.map((msg) => ({
+          role: msg.role as "user" | "assistant",
+          content: msg.content,
+        })),
+        { role: "user", content: message },
+      ];
+
+      const completion = await client.chat.completions.create({
+        model: MODEL,
+        messages,
+        temperature: 0.7,
+        max_tokens: 1024,
       });
 
-      const result = await chat.sendMessage(message);
-      const response = await result.response;
-      return response.text();
+      const reply = completion.choices[0]?.message?.content;
+      if (!reply) {
+        return "I'm having trouble generating a response. Please try again.";
+      }
+
+      return reply;
     } catch (error: any) {
-      // 429 is "Too Many Requests" (Quota exceeded)
+      // Rate limit handling
       if (error?.status === 429) {
-        if (retryCount < 1) {
-            console.warn(`Rate limit hit (429). Staying active and retrying in 50 seconds per user requirement...`);
-            await new Promise(resolve => setTimeout(resolve, 50000));
-            return this.chat(history, message, retryCount + 1);
-        } else if (retryCount < 2) {
-             console.warn(`Rate limit hit again (429). Final retry attempt in 10 seconds...`);
-             await new Promise(resolve => setTimeout(resolve, 10000));
-             return this.chat(history, message, retryCount + 1);
+        if (retryCount < 2) {
+          const waitTime = retryCount === 0 ? 10000 : 5000;
+          console.warn(`Rate limit hit (429). Retrying in ${waitTime / 1000} seconds...`);
+          await new Promise(resolve => setTimeout(resolve, waitTime));
+          return this.chat(history, message, retryCount + 1);
         } else {
-            return "I apologize, but my message quota is still active. Please give me a minute to refresh and then try sending your message again!";
+          return "I apologize, but my message quota is currently active. Please give me a minute to refresh and then try sending your message again!";
         }
       }
-      
-      console.error("Gemini API Error:", error.message);
+
+      console.error("0G API Error:", error.message);
       return "I'm having a bit of trouble connecting to my brain right now. Please try again in a moment!";
     }
   }

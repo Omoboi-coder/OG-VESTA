@@ -1,5 +1,5 @@
 import { createPublicClient, http, parseAbi, type Address, formatUnits } from "viem";
-import { base, celo, baseSepolia, celoSepolia } from "viem/chains";
+import { base, celo, baseSepolia, celoSepolia, monad, monadTestnet } from "viem/chains";
 
 const QUOTER_V2_ABI = parseAbi([
   "function quoteExactInputSingle((address tokenIn, address tokenOut, uint256 amountIn, uint24 fee, uint160 sqrtPriceLimitX96)) public returns (uint256 amountOut, uint160 sqrtPriceX96After, uint32 initializedTicksCrossed, uint256 gasEstimate)",
@@ -17,6 +17,13 @@ const CONTRACTS = {
   },
   celoSepolia: {
     quoterV2: "0x82825d0554fA07f7FC52Ab63c961F330fdEFa8E8" as Address,
+  },
+  // TODO: Update with actual Uniswap QuoterV2 address on Monad once confirmed
+  monad: {
+    quoterV2: "0x0000000000000000000000000000000000000000" as Address,
+  },
+  monadTestnet: {
+    quoterV2: "0x0000000000000000000000000000000000000000" as Address,
   },
 };
 
@@ -41,11 +48,19 @@ export class UniswapService {
         chain: celoSepolia,
         transport: http(),
       }),
+      monad: createPublicClient({
+        chain: monad,
+        transport: http(),
+      }),
+      monadTestnet: createPublicClient({
+        chain: monadTestnet,
+        transport: http(),
+      }),
     };
   }
 
   async getQuote(params: {
-    chain: "base" | "celo" | "baseSepolia" | "celoSepolia";
+    chain: "base" | "celo" | "baseSepolia" | "celoSepolia" | "monad" | "monadTestnet";
     tokenIn: Address;
     tokenOut: Address;
     amountIn: bigint;

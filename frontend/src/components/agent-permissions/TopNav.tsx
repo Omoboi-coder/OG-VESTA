@@ -19,7 +19,7 @@ export default function TopNav({ onMenuClick }: TopNavProps) {
 
         {/* Logo */}
         <Link to="/" className="text-xl font-black text-slate-900 font-headline tracking-tight">
-          Vault.AI
+          Vesta
         </Link>
 
         {/* Desktop nav */}

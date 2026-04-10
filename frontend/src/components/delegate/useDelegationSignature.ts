@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Implementation, toMetaMaskSmartAccount } from '@metamask/delegation-toolkit'
 import { createPublicClient, createWalletClient, custom, http } from 'viem'
-import { baseSepolia } from 'viem/chains'
+import { monadTestnet } from '../../chains/monad'
 import type {
   DevDelegationConfig,
   DevDelegationStatus,
@@ -21,10 +21,10 @@ const MAX_AUTHORITY =
   '0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff' as const
 const DEPLOY_SALT =
   '0x0000000000000000000000000000000000000000000000000000000000000000' as const
-const BASE_SEPOLIA_HEX_CHAIN_ID = '0x14a34'
-const BASE_SEPOLIA_CHAIN_ID = 84532
-const BASE_SEPOLIA_RPC_URL = 'https://sepolia.base.org'
-const BASE_SEPOLIA_EXPLORER_URL = 'https://sepolia.basescan.org'
+const MONAD_TESTNET_HEX_CHAIN_ID = '0x279f' // 10143 in hex
+const MONAD_TESTNET_CHAIN_ID = 10143
+const MONAD_TESTNET_RPC_URL = 'https://testnet-rpc.monad.xyz'
+const MONAD_TESTNET_EXPLORER_URL = 'https://testnet.monadvision.com'
 
 type AgentInfoResponse = {
   success: boolean
@@ -52,20 +52,20 @@ export function useDelegationSignature(config: DevDelegationConfig) {
     }
   }, [status])
 
-  async function switchToBaseSepolia(provider: NonNullable<EthereumWindow['ethereum']>) {
+  async function switchToMonadTestnet(provider: NonNullable<EthereumWindow['ethereum']>) {
     if (!provider.request) {
       return
     }
 
     const currentChainId = await provider.request({ method: 'eth_chainId' })
-    if (currentChainId === BASE_SEPOLIA_HEX_CHAIN_ID) {
+    if (currentChainId === MONAD_TESTNET_HEX_CHAIN_ID) {
       return
     }
 
     try {
       await provider.request({
         method: 'wallet_switchEthereumChain',
-        params: [{ chainId: BASE_SEPOLIA_HEX_CHAIN_ID }],
+        params: [{ chainId: MONAD_TESTNET_HEX_CHAIN_ID }],
       })
     } catch (switchError) {
       const errorCode =
@@ -81,15 +81,15 @@ export function useDelegationSignature(config: DevDelegationConfig) {
         method: 'wallet_addEthereumChain',
         params: [
           {
-            chainId: BASE_SEPOLIA_HEX_CHAIN_ID,
-            chainName: 'Base Sepolia',
+            chainId: MONAD_TESTNET_HEX_CHAIN_ID,
+            chainName: 'Monad Testnet',
             nativeCurrency: {
-              name: 'Ether',
-              symbol: 'ETH',
+              name: 'Monad',
+              symbol: 'MON',
               decimals: 18,
             },
-            rpcUrls: [BASE_SEPOLIA_RPC_URL],
-            blockExplorerUrls: [BASE_SEPOLIA_EXPLORER_URL],
+            rpcUrls: [MONAD_TESTNET_RPC_URL],
+            blockExplorerUrls: [MONAD_TESTNET_EXPLORER_URL],
           },
         ],
       })
@@ -152,7 +152,7 @@ export function useDelegationSignature(config: DevDelegationConfig) {
     setError('')
 
     try {
-      await switchToBaseSepolia(browserWindow.ethereum)
+      await switchToMonadTestnet(browserWindow.ethereum)
 
       const accountsResponse = await browserWindow.ethereum.request?.({
         method: 'eth_requestAccounts',
@@ -167,12 +167,12 @@ export function useDelegationSignature(config: DevDelegationConfig) {
 
       const walletClient = createWalletClient({
         account: eoaAddress as `0x${string}`,
-        chain: baseSepolia,
+        chain: monadTestnet,
         transport: custom(browserWindow.ethereum),
       })
 
       const publicClient = createPublicClient({
-        chain: baseSepolia,
+        chain: monadTestnet,
         transport: http(),
       })
 
@@ -198,7 +198,7 @@ export function useDelegationSignature(config: DevDelegationConfig) {
 
       const nextSignature = await userSmartAccount.signDelegation({
         delegation: delegation as any,
-        chainId: BASE_SEPOLIA_CHAIN_ID,
+        chainId: MONAD_TESTNET_CHAIN_ID,
       })
 
       console.log("✅ [useDelegationSignature] Delegation signed successfully!");

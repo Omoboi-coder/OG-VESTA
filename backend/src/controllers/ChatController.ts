@@ -13,8 +13,8 @@ export const handleChat = async (req: Request, res: Response) => {
 
   try {
     const formattedHistory: ChatMessage[] = (history || []).map((msg: any) => ({
-      role: msg.role === "user" ? "user" : "model",
-      parts: [{ text: msg.content }],
+      role: msg.role === "user" ? "user" as const : "assistant" as const,
+      content: msg.content,
     }));
 
     const reply = await chatService.chat(formattedHistory, message);

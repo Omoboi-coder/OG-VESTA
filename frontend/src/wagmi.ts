@@ -1,15 +1,15 @@
 import { createConfig, http } from "wagmi";
-import { base } from "viem/chains";
+import { monadTestnet } from "./chains/monad";
 import { injected } from "wagmi/connectors";
 
 export const wagmiConfig = createConfig({
-  chains: [base],
+  chains: [monadTestnet],
   connectors: [
     injected({
       shimDisconnect: true,
     }),
   ],
   transports: {
-    [base.id]: http(),
+    [monadTestnet.id]: http(),
   },
 });

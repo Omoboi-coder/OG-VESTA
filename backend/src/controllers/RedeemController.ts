@@ -39,7 +39,13 @@ const TOKEN_MAPPING: Record<string, Record<string, Address>> = {
     WETH: "0x471EcE3750Da237f93B8E33EcC305983348713B2",
     ETH: "0x471EcE3750Da237f93B8E33EcC305983348713B2",
     USDC: "0x6289624022AF351f9d07340c79567c60322c148B",
-  }
+  },
+  // TODO: Update with actual Monad testnet token addresses
+  monadTestnet: {
+    WMON: "0x0000000000000000000000000000000000000000",
+    MON: "0x0000000000000000000000000000000000000000",
+    USDC: "0x0000000000000000000000000000000000000000",
+  },
 };
 
 function resolveTokenAddress(chain: string, token: string): Address {
@@ -76,12 +82,12 @@ export const redeemSwap = async (req: Request, res: Response) => {
     return res.status(400).json({ error: "Missing required body parameters" });
   }
 
-  // STRICT TESTNET ONLY CHECK
-  const allowedTestnets = ["baseSepolia", "celoSepolia"];
+  // Allow both legacy testnets and Monad testnet
+  const allowedTestnets = ["baseSepolia", "celoSepolia", "monadTestnet"];
   if (!allowedTestnets.includes(chain as string)) {
     return res.status(403).json({ 
         success: false, 
-        error: `Action Forbidden: The current environment is locked to TESTNETS ONLY (Base Sepolia, Celo Sepolia). Chain '${chain}' is not allowed.` 
+        error: `Action Forbidden: The current environment is locked to TESTNETS ONLY (Base Sepolia, Celo Sepolia, Monad Testnet). Chain '${chain}' is not allowed.` 
     });
   }
 
